@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#101510">
+<title>PushUp Duel – Kameratest</title>
+<style>
+:root{color-scheme:dark;--bg:#101510;--panel:#1a211b;--line:#344137;--green:#9bea65;--muted:#a8b4a5;--white:#f5f8f2;--orange:#ffc36a}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 80% -10%,#29412a 0,transparent 45%),var(--bg);color:var(--white);font:15px/1.45 system-ui,-apple-system,sans-serif;padding:env(safe-area-inset-top) 14px calc(24px + env(safe-area-inset-bottom))}
+main{max-width:760px;margin:auto}header{display:flex;justify-content:space-between;align-items:center;padding:18px 2px}.brand{font-weight:900;letter-spacing:.08em}.brand span{color:var(--green)}.tag{border:1px solid #49633e;color:var(--green);border-radius:99px;padding:6px 10px;font-size:11px;font-weight:800}
+h1{font-size:32px;line-height:1.08;margin:14px 0 6px;letter-spacing:-.04em}p{color:var(--muted);margin:0 0 16px}.panel{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:15px;margin:14px 0}.eyebrow{font-size:11px;letter-spacing:.12em;color:var(--muted);font-weight:800;text-transform:uppercase;margin-bottom:10px}
+.videoWrap{position:relative;background:#080b08;border-radius:15px;overflow:hidden;aspect-ratio:4/3;display:grid;place-items:center}
+video,canvas{position:absolute;width:100%;height:100%;inset:0;object-fit:cover;transform:scaleX(-1)}
+canvas{pointer-events:none}.placeholder{padding:24px;text-align:center;color:var(--muted);max-width:300px}
+.controls{display:grid;grid-template-columns:1fr 1fr;gap:9px;margin-top:12px}
+button,select{font:inherit;border-radius:12px;padding:12px;border:1px solid var(--line);background:#273228;color:var(--white)}
+button.primary{background:var(--green);color:#152011;border:0;font-weight:850}button:disabled{opacity:.45}
+.status{display:flex;gap:9px;align-items:center;font-size:13px;color:var(--muted);margin-top:12px}.dot{width:9px;height:9px;border-radius:50%;background:var(--orange)}.dot.ok{background:var(--green)}
+.metrics{display:grid;grid-template-columns:1fr 1fr;gap:10px}.metric{background:#222c23;border-radius:14px;padding:12px}.metric strong{display:block;font-size:23px;color:var(--green)}.metric span{font-size:11px;color:var(--muted)}
+ul{padding-left:19px;color:var(--muted);margin:8px 0 0}li{margin:5px 0}.note{font-size:12px;color:var(--muted)}.error{color:var(--orange);font-size:13px;margin-top:10px;white-space:pre-wrap}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand">PUSHUP <span>DUEL</span></div><div class="tag">KAMERA-TEST</div></header>
+<h1>Erkennen wir<br><span style="color:var(--green)">deine Bewegung?</span></h1>
+<p>Erster Techniktest: Die Kamera erkennt Körperpunkte und zeichnet ein Skelett darüber. Es werden noch keine Liegestütze gezählt.</p>
+<section class="panel">
+ <div class="eyebrow">Live-Kamera</div>
+ <div class="videoWrap">
+  <video id="video" playsinline muted></video><canvas id="canvas"></canvas>
+  <div class="placeholder" id="placeholder">Starte die Kamera. Stelle das iPhone so auf, dass dein ganzer Oberkörper und möglichst dein ganzer Körper sichtbar sind.</div>
+ </div>
+ <div class="controls">
+  <button class="primary" id="start">Kamera starten</button>
+  <button id="stop" disabled>Kamera stoppen</button>
+ </div>
+ <div class="status"><span class="dot" id="dot"></span><span id="status">Kamera noch nicht gestartet</span></div>
+ <div class="error" id="error"></div>
+</section>
+<section class="panel">
+ <div class="eyebrow">Erkennung</div>
+ <div class="metrics">
+  <div class="metric"><strong id="people">0</strong><span>Personen erkannt</span></div>
+  <div class="metric"><strong id="visibility">–</strong><span>Erkennungsqualität</span></div>
+ </div>
+ <p class="note" id="hint" style="margin:12px 0 0">Wenn du im Bild bist, sollten Punkte an Schultern, Ellbogen, Handgelenken, Hüfte, Knien und Füßen erscheinen.</p>
+</section>
+<section class="panel">
+ <div class="eyebrow">Tipps für den Test</div>
+ <ul>
+  <li>Stelle das iPhone stabil auf und halte es im Querformat, wenn möglich.</li>
+  <li>Für den ersten Test: Stelle dich frontal zur Kamera und gehe ein paar Schritte zurück.</li>
+  <li>Sorge für gutes Licht und möglichst wenig Hintergrundbewegung.</li>
+  <li>Erlaube Safari den Kamerazugriff, wenn iOS danach fragt.</li>
+ </ul>
+ <p class="note" style="margin:12px 0 0">Die Verarbeitung läuft im Browser. Das Kamerabild wird von dieser Testseite nicht hochgeladen oder gespeichert.</p>
+</section>
+</main>
+<script type="module">
+import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const $=id=>document.getElementById(id);
+const video=$("video"),canvas=$("canvas"),ctx=canvas.getContext("2d");
+let stream=null,landmarker=null,raf=0,lastVideoTime=-1,running=false;
+const modelURL="https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task";
+function setStatus(msg,ok=false){$("status").textContent=msg;$("dot").className=ok?"dot ok":"dot"}
+function resize(){const w=video.videoWidth||640,h=video.videoHeight||480;canvas.width=w;canvas.height=h}
+function draw(result){
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ const poses=result.landmarks||[];
+ $("people").textContent=poses.length;
+ if(!poses.length){$("visibility").textContent="–";$("hint").textContent="Person noch nicht erkannt. Gehe vollständig ins Bild und verbessere bei Bedarf die Beleuchtung.";return}
+ const pts=poses[0];
+ const visible=pts.filter(p=>(p.visibility??0)>0.5).length;
+ const quality=Math.round(visible/pts.length*100);
+ $("visibility").textContent=quality+" %";
+ $("hint").textContent=quality>75?"Sehr gut – viele Körperpunkte sind sichtbar.": "Einige Körperpunkte sind verdeckt. Ändere Abstand, Licht oder Kamerawinkel.";
+ const drawer=new DrawingUtils(ctx);
+ drawer.drawConnectors(pts,PoseLandmarker.POSE_CONNECTIONS,{color:"#9bea65",lineWidth:4});
+ drawer.drawLandmarks(pts,{color:"#ffffff",fillColor:"#9bea65",lineWidth:1,radius:4});
+}
+async function loop(){
+ if(!running)return;
+ if(video.readyState>=2&&video.currentTime!==lastVideoTime){
+  lastVideoTime=video.currentTime;
+  const result=landmarker.detectForVideo(video,performance.now());
+  draw(result);
+ }
+ raf=requestAnimationFrame(loop);
+}
+async function start(){
+ $("error").textContent="";
+ try{
+  if(!navigator.mediaDevices?.getUserMedia) throw new Error("Safari stellt keinen Kamerazugriff bereit. Öffne die Seite über eine HTTPS-Adresse in Safari (nicht nur in der Dateivorschau).");
+  setStatus("Kamerazugriff wird angefragt …");
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:"user",width:{ideal:1280},height:{ideal:720}}});
+  video.srcObject=stream;await video.play();$("placeholder").style.display="none";resize();
+  setStatus("Kamera aktiv – Körpererkennung wird geladen …");
+  const vision=await FilesetResolver.forVisionTasks("https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm");
+  landmarker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:modelURL,delegate:"GPU"},runningMode:"VIDEO",numPoses:1,minPoseDetectionConfidence:.5,minPosePresenceConfidence:.5,minTrackingConfidence:.5});
+  running=true;$("start").disabled=true;$("stop").disabled=false;setStatus("Kamera und Körpererkennung aktiv",true);loop();
+ }catch(e){
+  stop();$("error").textContent=(e&&e.message)?e.message:String(e);
+  setStatus("Start fehlgeschlagen");
+ }
+}
+function stop(){
+ running=false;cancelAnimationFrame(raf);
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ video.srcObject=null;ctx.clearRect(0,0,canvas.width,canvas.height);
+ $("start").disabled=false;$("stop").disabled=true;$("people").textContent="0";$("visibility").textContent="–";
+ $("placeholder").style.display="block";setStatus("Kamera gestoppt");
+}
+$("start").addEventListener("click",start);$("stop").addEventListener("click",stop);
+window.addEventListener("pagehide",stop);
+</script>
+</body>
+</html>
