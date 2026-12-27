@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>PushUp Duel 2027 – Version 4 Diagnose</title>
+<style>
+:root{color-scheme:dark;--bg:#10151d;--panel:#1a2330;--muted:#aab6c5;--line:#334155;--green:#35d07f;--yellow:#f5c451;--red:#ff6577;--blue:#6bb8ff}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:#f4f7fb;font:16px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;padding:env(safe-area-inset-top) 14px env(safe-area-inset-bottom)}
+main{max-width:760px;margin:0 auto;padding:14px 0 28px}
+h1{font-size:22px;margin:4px 0 4px}
+.sub{color:var(--muted);font-size:13px;margin:0 0 14px}
+.cameraBox{position:relative;width:100%;aspect-ratio:4/3;background:#05080d;border:1px solid var(--line);border-radius:16px;overflow:hidden}
+video,canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;transform:scaleX(-1)}
+#overlay{pointer-events:none}
+.cameraHint{position:absolute;left:10px;top:10px;background:#000a;padding:6px 9px;border-radius:8px;font-size:12px;color:#fff}
+.controls{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
+button{border:0;border-radius:11px;padding:12px 14px;background:#2b78c5;color:white;font-weight:700;font-size:14px;min-height:44px}
+button.secondary{background:#344254}button:disabled{opacity:.45}
+.status{padding:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:11px;color:var(--muted);font-size:13px;margin:10px 0}
+.status.ok{color:var(--green)}.status.bad{color:var(--red)}
+.grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-top:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:12px;min-width:0}
+.card h2{font-size:14px;color:var(--muted);font-weight:600;margin:0 0 4px}
+.big{font-size:34px;font-weight:750;letter-spacing:-1px;font-variant-numeric:tabular-nums}
+.small{font-size:12px;color:var(--muted);margin-top:3px}
+.metricLine{display:flex;justify-content:space-between;gap:8px;align-items:center;font-size:13px;margin-top:8px}
+.pill{font-size:12px;padding:3px 7px;border-radius:20px;background:#263548;color:var(--muted)}
+.good{color:var(--green)}.warn{color:var(--yellow)}.poor{color:var(--red)}
+.section{margin-top:18px}
+.section h2{font-size:16px;margin:0 0 8px}
+.calGrid{display:grid;grid-template-columns:1fr 1fr;gap:9px}
+.cal{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px}
+.cal strong{display:block;font-size:13px;margin-bottom:7px}
+.cal button{width:100%;padding:10px 6px;font-size:13px}
+.calVal{font-size:12px;color:var(--muted);margin-top:7px;min-height:32px}
+.note{font-size:12px;color:var(--muted);margin-top:12px}
+details{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:11px;margin-top:12px}
+summary{font-weight:650;cursor:pointer}
+.landmarkList{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin-top:10px}
+.lm{font-size:12px;background:#111a25;border-radius:8px;padding:8px}
+.lm b{display:block;font-size:13px;margin-bottom:2px}
+.legend{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);margin:9px 2px}
+.dot{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:4px}
+@media(min-width:600px){.cameraBox{aspect-ratio:16/9}.big{font-size:40px}}
+</style>
+</head>
+<body>
+<main>
+<h1>PushUp Duel 2027 – Version 4</h1>
+<p class="sub">Diagnoseansicht · Frontkamera · Winkel und Gelenkpunkte gleichzeitig beobachten</p>
+
+<div class="cameraBox">
+  <video id="video" playsinline muted></video>
+  <canvas id="overlay"></canvas>
+  <div class="cameraHint" id="cameraHint">Kamera noch nicht gestartet</div>
+</div>
+<div class="legend">
+ <span><i class="dot" style="background:#35d07f"></i>gut erkannt</span>
+ <span><i class="dot" style="background:#f5c451"></i>unsicher</span>
+ <span><i class="dot" style="background:#ff6577"></i>schlecht erkannt</span>
+</div>
+<div class="controls">
+ <button id="startBtn">Kamera starten</button>
+ <button id="stopBtn" class="secondary" disabled>Kamera stoppen</button>
+</div>
+<div id="status" class="status">Bereit. Tippe auf „Kamera starten“ und erlaube den Kamerazugriff.</div>
+
+<div class="grid">
+ <div class="card">
+  <h2>Linker Ellbogen · geglättet</h2>
+  <div class="big" id="leftAngle">—°</div>
+  <div class="small">Rohwert: <span id="leftRaw">—</span>°</div>
+  <div class="metricLine"><span>Schulter</span><b id="lShoulder">—</b></div>
+  <div class="metricLine"><span>Ellbogen</span><b id="lElbow">—</b></div>
+  <div class="metricLine"><span>Handgelenk</span><b id="lWrist">—</b></div>
+ </div>
+ <div class="card">
+  <h2>Rechter Ellbogen · geglättet</h2>
+  <div class="big" id="rightAngle">—°</div>
+  <div class="small">Rohwert: <span id="rightRaw">—</span>°</div>
+  <div class="metricLine"><span>Schulter</span><b id="rShoulder">—</b></div>
+  <div class="metricLine"><span>Ellbogen</span><b id="rElbow">—</b></div>
+  <div class="metricLine"><span>Handgelenk</span><b id="rWrist">—</b></div>
+ </div>
+</div>
+
+<div class="section">
+<h2>Kalibrierung</h2>
+<div class="calGrid">
+ <div class="cal">
+  <strong>Obere Position</strong>
+  <button id="saveTop">Oben speichern</button>
+  <div class="calVal" id="topVal">Noch nicht gespeichert</div>
+ </div>
+ <div class="cal">
+  <strong>Untere Position</strong>
+  <button id="saveBottom">Unten speichern</button>
+  <div class="calVal" id="bottomVal">Noch nicht gespeichert</div>
+ </div>
+</div>
+<p class="note">Zum Speichern möglichst 2–3 Sekunden ruhig in der jeweiligen Position halten. Die Kalibrierung gilt derzeit nur, solange diese Seite geöffnet bleibt.</p>
+</div>
+
+<details open>
+ <summary>Gelenk-Erkennung im Detail</summary>
+ <div class="small">Sichtbarkeit (0–100 %). Niedrige Werte oder stark springende Werte können erklären, warum sich der Winkel verändert.</div>
+ <div class="landmarkList">
+  <div class="lm"><b>Linke Schulter</b><span id="vis11">—</span></div>
+  <div class="lm"><b>Linker Ellbogen</b><span id="vis13">—</span></div>
+  <div class="lm"><b>Linkes Handgelenk</b><span id="vis15">—</span></div>
+  <div class="lm"><b>Rechte Schulter</b><span id="vis12">—</span></div>
+  <div class="lm"><b>Rechter Ellbogen</b><span id="vis14">—</span></div>
+  <div class="lm"><b>Rechtes Handgelenk</b><span id="vis16">—</span></div>
+ </div>
+ <div class="metricLine"><span>Linker Körperwinkel (Schulter–Hüfte–Knie)</span><b id="leftBody">—°</b></div>
+ <div class="metricLine"><span>Rechter Körperwinkel (Schulter–Hüfte–Knie)</span><b id="rightBody">—°</b></div>
+</details>
+<p class="note">Hinweis: Diese Version zählt noch keine Liegestütze. Die Punkte und Winkel dienen zunächst nur dazu, die Erkennung in der unteren Position zu untersuchen. Die Zahlen sind Schätzwerte der Kamera, keine medizinische Messung.</p>
+</main>
+
+<script type="module">
+import { PoseLandmarker, FilesetResolver, DrawingUtils } from "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14";
+const video=document.getElementById('video'), canvas=document.getElementById('overlay'), ctx=canvas.getContext('2d');
+const $=id=>document.getElementById(id);
+let landmarker=null, stream=null, running=false, lastVideoTime=-1, raf=0;
+const history={left:[],right:[]}, smooth={left:null,right:null};
+const calibration={top:null,bottom:null};
+const names={11:'lShoulder',13:'lElbow',15:'lWrist',12:'rShoulder',14:'rElbow',16:'rWrist'};
+const connections=[[11,13],[13,15],[12,14],[14,16],[11,12],[11,23],[12,24],[23,24],[23,25],[24,26]];
+function angle(a,b,c){
+ const v1={x:a.x-b.x,y:a.y-b.y},v2={x:c.x-b.x,y:c.y-b.y};
+ const d=v1.x*v2.x+v1.y*v2.y, m1=Math.hypot(v1.x,v1.y),m2=Math.hypot(v2.x,v2.y);
+ if(!m1||!m2)return null;
+ return Math.acos(Math.max(-1,Math.min(1,d/(m1*m2))))*180/Math.PI;
+}
+function vis(lm,i){return lm[i]?.visibility??0}
+function fmt(v){return v==null||!Number.isFinite(v)?'—':Math.round(v)}
+function quality(v){const pct=Math.round(v*100);return `<span class="${pct>=75?'good':pct>=45?'warn':'poor'}">${pct}% ${pct>=75?'gut':pct>=45?'unsicher':'schwach'}</span>`}
+function smoothValue(side,v){
+ if(v==null)return smooth[side];
+ const arr=history[side];arr.push(v);if(arr.length>7)arr.shift();
+ const avg=arr.reduce((a,b)=>a+b,0)/arr.length;
+ smooth[side]=smooth[side]==null?avg:smooth[side]*.35+avg*.65;
+ return smooth[side];
+}
+function draw(lm){
+ const w=video.videoWidth,h=video.videoHeight;
+ if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
+ ctx.clearRect(0,0,w,h);
+ if(!lm)return;
+ ctx.lineWidth=Math.max(3,w/240);ctx.lineCap='round';
+ for(const [a,b] of connections){
+  if(!lm[a]||!lm[b])continue;
+  const q=Math.min(vis(lm,a),vis(lm,b));
+  ctx.strokeStyle=q>=.75?'#35d07f':q>=.45?'#f5c451':'#ff6577';
+  ctx.beginPath();ctx.moveTo(lm[a].x*w,lm[a].y*h);ctx.lineTo(lm[b].x*w,lm[b].y*h);ctx.stroke();
+ }
+ for(const i of [11,12,13,14,15,16,23,24,25,26]){
+  if(!lm[i])continue;
+  const q=vis(lm,i);ctx.fillStyle=q>=.75?'#35d07f':q>=.45?'#f5c451':'#ff6577';
+  ctx.beginPath();ctx.arc(lm[i].x*w,lm[i].y*h,Math.max(5,w/110),0,Math.PI*2);ctx.fill();
+  ctx.strokeStyle='#07111b';ctx.lineWidth=2;ctx.stroke();
+ }
+}
+function update(lm){
+ const la=angle(lm[11],lm[13],lm[15]),ra=angle(lm[12],lm[14],lm[16]);
+ const ls=smoothValue('left',la),rs=smoothValue('right',ra);
+ $('leftAngle').textContent=fmt(ls)+'°';$('rightAngle').textContent=fmt(rs)+'°';
+ $('leftRaw').textContent=fmt(la);$('rightRaw').textContent=fmt(ra);
+ for(const [i,id] of Object.entries(names))$(id).innerHTML=quality(vis(lm,Number(i)));
+ for(const i of [11,12,13,14,15,16])$('vis'+i).innerHTML=quality(vis(lm,i));
+ $('leftBody').textContent=fmt(angle(lm[11],lm[23],lm[25]))+'°';
+ $('rightBody').textContent=fmt(angle(lm[12],lm[24],lm[26]))+'°';
+ $('cameraHint').textContent='Person erkannt · Gelenkpunkte eingeblendet';
+}
+async function init(){
+ $('status').textContent='Lade Pose-Erkennung …';
+ const vision=await FilesetResolver.forVisionTasks('https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm');
+ try{
+  landmarker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'GPU'},runningMode:'VIDEO',numPoses:1});
+ }catch(e){
+  landmarker=await PoseLandmarker.createFromOptions(vision,{baseOptions:{modelAssetPath:'https://storage.googleapis.com/mediapipe-models/pose_landmarker/pose_landmarker_lite/float16/1/pose_landmarker_lite.task',delegate:'CPU'},runningMode:'VIDEO',numPoses:1});
+ }
+}
+async function start(){
+ try{
+  $('startBtn').disabled=true;
+  if(!landmarker)await init();
+  stream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'user'},width:{ideal:1280},height:{ideal:720}}});
+  video.srcObject=stream;await video.play();running=true;
+  $('stopBtn').disabled=false;$('status').textContent='Kamera läuft. Stelle dich so auf, dass Oberkörper und Arme gut sichtbar sind.';$('status').className='status ok';
+  loop();
+ }catch(e){
+  $('status').textContent='Kamera konnte nicht gestartet werden: '+e.message+' — Bitte Safari-Kamerazugriff prüfen und die HTTPS-Seite verwenden.';
+  $('status').className='status bad';$('startBtn').disabled=false;
+ }
+}
+function stop(){
+ running=false;cancelAnimationFrame(raf);
+ if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;video.srcObject=null;
+ ctx.clearRect(0,0,canvas.width,canvas.height);
+ $('stopBtn').disabled=true;$('startBtn').disabled=false;$('cameraHint').textContent='Kamera gestoppt';
+ $('status').textContent='Kamera gestoppt.';
+}
+function loop(){
+ if(!running)return;
+ if(video.readyState>=2&&video.currentTime!==lastVideoTime){
+  lastVideoTime=video.currentTime;
+  const result=landmarker.detectForVideo(video,performance.now());
+  const lm=result.landmarks?.[0];
+  if(lm){draw(lm);update(lm);}
+  else{$('cameraHint').textContent='Keine Person erkannt';ctx.clearRect(0,0,canvas.width,canvas.height);}
+ }
+ raf=requestAnimationFrame(loop);
+}
+function save(which){
+ const l=smooth.left,r=smooth.right;
+ if(l==null||r==null){$(which+'Val').textContent='Noch keine Messwerte vorhanden.';return;}
+ calibration[which]={left:l,right:r};
+ $(which+'Val').textContent=`Links ${fmt(l)}° · Rechts ${fmt(r)}°`;
+}
+$('startBtn').addEventListener('click',start);$('stopBtn').addEventListener('click',stop);
+$('saveTop').addEventListener('click',()=>save('top'));$('saveBottom').addEventListener('click',()=>save('bottom'));
+window.addEventListener('pagehide',stop);
+</script>
+</body>
+</html>
